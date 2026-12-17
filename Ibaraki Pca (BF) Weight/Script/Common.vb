@@ -37,53 +37,19 @@ Friend Module Common
     End Class
 
     ''' <summary>
-    ''' Kiểm tra kết nối mạng bằng URL cơ bản trong tài nguyên.
-    ''' </summary>
-    ''' <returns>True nếu mở được kết nối; ngược lại là False.</returns>
-    Private Function IsNetAvail() As Boolean
-        Try
-            Using client As New TimeoutWebClient()
-                Using stream = client.OpenRead(My.Resources.link_base)
-                    Return stream IsNot Nothing
-                End Using
-            End Using
-        Catch ex As Exception
-            Return False
-        End Try
-    End Function
-
-    ''' <summary>
-    ''' Kiểm tra server version để biết có bản cập nhật mới hay không.
-    ''' </summary>
-    ''' <returns>True nếu server không còn chứa version hiện tại.</returns>
-    Private Function IsUpdateAvailable() As Boolean
-        If Not IsNetAvail() Then
-            Return False
-        End If
-
-        Try
-            Using client As New TimeoutWebClient()
-                Dim serverVersion = client.DownloadString(My.Resources.link_ver)
-                Return Not serverVersion.Contains(My.Resources.app_ver)
-            End Using
-        Catch ex As Exception
-            Return False
-        End Try
-    End Function
-
-    ''' <summary>
     ''' Kiểm tra cập nhật và mở form tải trình cài đặt khi có phiên bản mới.
     ''' </summary>
     Private Sub ChkUpd()
         HdrSty("アップデートの確認...")
 
-        If Not IsUpdateAvailable() Then
+        Dim info As UpdateInfo = Nothing
+        If Not TryGetUpdate(info) Then
             Return
         End If
 
         MessageBox.Show($"「{My.Resources.app_true_name}」新しいバージョンが利用可能！", "更新", MessageBoxButtons.OK, MessageBoxIcon.Information)
 
-        Using frmUpd As New FrmUpdate()
+        Using frmUpd As New FrmUpdate With {.Pending = info}
             frmUpd.ShowDialog()
         End Using
     End Sub

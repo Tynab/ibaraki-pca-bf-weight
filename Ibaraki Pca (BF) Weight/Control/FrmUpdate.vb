@@ -31,6 +31,15 @@ Public Class FrmUpdate
 
     Private ReadOnly _wc As New UpdateWebClient()
     Private _downloadCompletedSuccessfully As Boolean
+    Private _lastProgress As Date
+    Private Const STALL_SECONDS As Integer = 60
+#End Region
+
+#Region "Properties"
+    ''' <summary>
+    ''' Bản cập nhật cần tải (URL và SHA-256), do ChkUpd gán trước khi ShowDialog.
+    ''' </summary>
+    Friend Property Pending As UpdateInfo
 #End Region
 
 #Region "Overridden"
@@ -74,13 +83,13 @@ Public Class FrmUpdate
             AddHandler _wc.DownloadProgressChanged, AddressOf Upd_DownloadProgressChanged
             AddHandler _wc.DownloadFileCompleted, AddressOf Upd_DownloadFileCompleted
 
-            Dim setupUrl = _wc.DownloadString(My.Resources.link_app).Trim()
-
-            If String.IsNullOrWhiteSpace(setupUrl) Then
-                Throw New InvalidOperationException("Update URL is empty.")
+            If Pending Is Nothing Then
+                Throw New InvalidOperationException("No update to download.")
             End If
 
-            _wc.DownloadFileAsync(New Uri(setupUrl), FILE_SETUP_ADR)
+            _lastProgress = Now
+            tmrMain.StrtAdv()
+            _wc.DownloadFileAsync(Pending.Url, FILE_SETUP_ADR)
         Catch ex As Exception
             HandleDownloadFailure(ex)
         End Try
@@ -90,6 +99,7 @@ Public Class FrmUpdate
     ''' Cập nhật dung lượng, phần trăm và thanh tiến độ khi WebClient báo tiến độ.
     ''' </summary>
     Private Sub Upd_DownloadProgressChanged(sender As Object, e As DownloadProgressChangedEventArgs)
+        _lastProgress = Now
         Dim totalText = If(e.TotalBytesToReceive > 0, ToMbText(e.TotalBytesToReceive), "?")
 
         lblCapacity.Text = $"{ToMbText(e.BytesReceived)} MB / {totalText} MB"
@@ -116,6 +126,12 @@ Public Class FrmUpdate
             Return
         End If
 
+        If Not IsFileSha256(FILE_SETUP_ADR, Pending.Sha256) Then
+            DelFileAdv(FILE_SETUP_ADR)
+            HandleDownloadFailure(New InvalidDataException("Downloaded installer does not match its SHA-256."))
+            Return
+        End If
+
         _downloadCompletedSuccessfully = True
         lblPercent.Text = "100%"
         pnlProgressBar.Width = pnlMain.ClientSize.Width
@@ -126,9 +142,10 @@ Public Class FrmUpdate
     ''' Bộ hẹn giờ dự phòng: nếu trạng thái hoàn tất đã được đặt thì đóng form.
     ''' </summary>
     Private Sub TmrMain_Tick(sender As Object, e As EventArgs) Handles tmrMain.Tick
-        If _downloadCompletedSuccessfully Then
+        ' Hủy tải khi không nhận thêm dữ liệu trong STALL_SECONDS giây
+        If (Now - _lastProgress).TotalSeconds > STALL_SECONDS Then
             tmrMain.StopAdv()
-            Close()
+            _wc.CancelAsync()
         End If
     End Sub
 
